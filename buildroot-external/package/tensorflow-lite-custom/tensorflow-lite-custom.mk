@@ -4,7 +4,7 @@
 #
 ################################################################################
 
-TENSORFLOW_LITE_CUSTOM_VERSION = 2.21.0
+TENSORFLOW_LITE_CUSTOM_VERSION = 2.22.0
 TENSORFLOW_LITE_CUSTOM_SITE =  $(call github,tensorflow,tensorflow,v$(TENSORFLOW_LITE_CUSTOM_VERSION))
 TENSORFLOW_LITE_CUSTOM_INSTALL_STAGING = YES
 TENSORFLOW_LITE_CUSTOM_LICENSE = Apache-2.0
