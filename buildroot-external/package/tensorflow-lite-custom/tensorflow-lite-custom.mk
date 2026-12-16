@@ -23,9 +23,6 @@ TENSORFLOW_LITE_CUSTOM_DEPENDENCIES += \
 	libabseil-cpp \
 	neon-2-sse
 
-# Build Abseil as C++17 so absl::optional/string_view/... are the std types
-LIBABSEIL_CPP_CONF_OPTS += -DCMAKE_CXX_STANDARD=17
-
 TENSORFLOW_LITE_CUSTOM_CONF_OPTS = \
 	-Dabsl_DIR=$(STAGING_DIR)/usr/lib/cmake/absl \
 	-DBUILD_SHARED_LIBS=ON \
@@ -47,13 +44,6 @@ TENSORFLOW_LITE_CUSTOM_CONF_OPTS = \
 	-DTFLITE_HOST_TOOLS_DIR=$(HOST_DIR)/bin
 
 TENSORFLOW_LITE_CUSTOM_CONF_OPTS += -DTENSORFLOW_SOURCE_DIR=$(@D)
-
-define TENSORFLOW_LITE_CUSTOM_FIX_ABSL_MUTEXLOCK
-	grep -rlE 'absl::(Reader|Writer)?MutexLock' $(@D)/tensorflow/lite \
-	| xargs -r $(SED) 's/absl::\(Reader\|Writer\)\{0,1\}MutexLock \([A-Za-z_][A-Za-z0-9_]*\)(\([A-Za-z_][A-Za-z0-9_.>-]*\))/absl::\1MutexLock \2(\&\3)/g'
-	$(SED) 's/std::nullopt/absl::nullopt/g' $(@D)/tensorflow/lite/core/tools/verifier.cc
-endef
-TENSORFLOW_LITE_CUSTOM_POST_PATCH_HOOKS += TENSORFLOW_LITE_CUSTOM_FIX_ABSL_MUTEXLOCK
 
 define TENSORFLOW_LITE_CUSTOM_FFT2D_FIX
 	mkdir -p $(@D)/tensorflow/lite/buildroot-build/fft2d
