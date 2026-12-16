@@ -51,14 +51,9 @@ TENSORFLOW_LITE_CUSTOM_CONF_OPTS += -DTENSORFLOW_SOURCE_DIR=$(@D)
 define TENSORFLOW_LITE_CUSTOM_FIX_ABSL_MUTEXLOCK
 	grep -rlE 'absl::(Reader|Writer)?MutexLock' $(@D)/tensorflow/lite \
 	| xargs -r $(SED) 's/absl::\(Reader\|Writer\)\{0,1\}MutexLock \([A-Za-z_][A-Za-z0-9_]*\)(\([A-Za-z_][A-Za-z0-9_.>-]*\))/absl::\1MutexLock \2(\&\3)/g'
-endef
-TENSORFLOW_LITE_CUSTOM_POST_PATCH_HOOKS += TENSORFLOW_LITE_CUSTOM_FIX_ABSL_MUTEXLOCK
-
-define TENSORFLOW_LITE_CUSTOM_FIX_ABSL_MUTEXLOCK
-	grep -rlE 'absl::(Reader|Writer)?MutexLock' $(@D)/tensorflow/lite \
-	| xargs -r $(SED) 's/absl::\(Reader\|Writer\)\{0,1\}MutexLock \([A-Za-z_][A-Za-z0-9_]*\)(\([A-Za-z_][A-Za-z0-9_.>-]*\))/absl::\1MutexLock \2(\&\3)/g'
 	$(SED) 's/std::nullopt/absl::nullopt/g' $(@D)/tensorflow/lite/core/tools/verifier.cc
 endef
+TENSORFLOW_LITE_CUSTOM_POST_PATCH_HOOKS += TENSORFLOW_LITE_CUSTOM_FIX_ABSL_MUTEXLOCK
 
 define TENSORFLOW_LITE_CUSTOM_FFT2D_FIX
 	mkdir -p $(@D)/tensorflow/lite/buildroot-build/fft2d
