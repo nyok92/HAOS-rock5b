@@ -23,6 +23,9 @@ TENSORFLOW_LITE_CUSTOM_DEPENDENCIES += \
 	libabseil-cpp \
 	neon-2-sse
 
+# Build Abseil as C++17 so absl::optional/string_view/... are the std types
+LIBABSEIL_CPP_CONF_OPTS += -DCMAKE_CXX_STANDARD=17
+
 TENSORFLOW_LITE_CUSTOM_CONF_OPTS = \
 	-Dabsl_DIR=$(STAGING_DIR)/usr/lib/cmake/absl \
 	-DBUILD_SHARED_LIBS=ON \
