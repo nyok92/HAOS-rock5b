@@ -1,0 +1,90 @@
+From: HAOS rock5b <rock5b@localhost>
+Subject: [PATCH] rk3588: secure: also protect the DDR alias window below the remap bank
+
+On RK3588 the 256 MiB of DRAM hidden behind the 0xf0000000 I/O hole is
+remapped to [capacity + 0xf0000000, capacity + 4 GiB), which becomes the
+highest /memory bank.  The DDR controller decodes power-of-2, so the rest
+of [capacity, capacity + 0xf0000000) aliases DRAM 0..0xefffffff.
+
+ddr_alias_rgn_protect() only protected [top, PLAT_MAX_DDR_CAPACITY), so on
+a 16 GiB ROCK 5B the window 0x4_0000_0000-0x4_efff_ffff stayed open: a
+non-secure read of 0x4_3000_0000 returned OP-TEE's code at 0x3000_0000.
+
+Add a second firewall region (3) covering [top - 4 GiB, top - 256 MiB) in
+both the DDR and DSU firewalls.  Region 2 keeps covering everything above
+the top of DRAM; OP-TEE still uses region 1.
+
+Tested on ROCK 5B 16 GiB: BL31 reports
+  alias fw low 16384-20224 MB (rgn 3)
+  alias fw high 20480-32768 MB (rgn 2)
+Linux boots and uses the bank at 0x4_f000_0000; devmem of 0x4_3000_0000
+now raises an SError instead of returning secure memory.
+
+The low window assumes the top /memory bank is the 256 MiB remap bank.
+Verify on other RAM sizes before relying on it there.
+---
+--- a/plat/rockchip/rk3588/drivers/secure/secure.c
++++ b/plat/rockchip/rk3588/drivers/secure/secure.c
+@@ -113,19 +113,39 @@
+  * bypass every configured firewall region.
+  */
+-static void ddr_alias_rgn_protect(int rgn_id)
++static void ddr_alias_rgn_protect(int rgn_id_high, int rgn_id_low)
+ {
+-	uint32_t total_mb;
++	uint32_t top_mb = rk3588_dram_top_mb();
+ 
+-	total_mb = rk3588_dram_top_mb();
+-	if (total_mb == 0) {
++	if (top_mb == 0) {
+ 		WARN("rk3588: no DRAM size from FDT; alias window left unprotected\n");
+ 		return;
+ 	}
+ 
+-	if (total_mb >= PLAT_MAX_DDR_CAPACITY_MB)
+-		return;
++	/*
++	 * The 256 MiB of DRAM hidden behind the 0xf0000000 I/O hole is
++	 * remapped to [capacity + 0xf0000000, capacity + 4 GiB), which is the
++	 * highest /memory bank.  The rest of [capacity, capacity + 0xf0000000)
++	 * aliases DRAM 0..0xefffffff, so protect it as well as everything
++	 * above the top of DRAM.
++	 *
++	 * Window below the remapped bank: [capacity, top - 256 MiB).
++	 */
++	if (top_mb > 4096 + 256) {
++		uint32_t lo = top_mb - 4096;
++		uint32_t hi = top_mb - 256;
++
++		INFO("rk3588: alias fw low %u-%u MB (rgn %d)\n", lo, hi,
++		     rgn_id_low);
++		ddr_fw_rgn_config(lo, hi, rgn_id_low);
++		dsu_fw_rgn_config(lo, hi, rgn_id_low);
++	}
+ 
+-	ddr_fw_rgn_config(total_mb, PLAT_MAX_DDR_CAPACITY_MB, rgn_id);
+-	dsu_fw_rgn_config(total_mb, PLAT_MAX_DDR_CAPACITY_MB, rgn_id);
++	/* Window above the top of DRAM: [top, PLAT_MAX_DDR_CAPACITY). */
++	if (top_mb < PLAT_MAX_DDR_CAPACITY_MB) {
++		INFO("rk3588: alias fw high %u-%u MB (rgn %d)\n", top_mb,
++		     (unsigned int)PLAT_MAX_DDR_CAPACITY_MB, rgn_id_high);
++		ddr_fw_rgn_config(top_mb, PLAT_MAX_DDR_CAPACITY_MB, rgn_id_high);
++		dsu_fw_rgn_config(top_mb, PLAT_MAX_DDR_CAPACITY_MB, rgn_id_high);
++	}
+ }
+ 
+@@ -162,8 +182,9 @@
+ 
+ 	/*
+-	 * Protect the DDR alias window above physical SDRAM. Use region 2 as
+-	 * OP-TEE uses region 1 to configure its TZDRAM range.
++	 * Protect the DDR alias windows: region 2 above the top of DRAM,
++	 * region 3 below the remapped bank.  OP-TEE uses region 1 to
++	 * configure its TZDRAM range.
+ 	 */
+-	ddr_alias_rgn_protect(2);
++	ddr_alias_rgn_protect(2, 3);
+ 
+ 	/* Use FIREWALL_SYSMEM_RGN0 to config SRAM_ENTRY code(0~4k of sram) to secure */
+-- 
+2.43.0
