@@ -19,6 +19,7 @@ while the decoder is in use, as before that commit.
 
 Fixes: 6a846f7d72c7 ("media: rkvdec: Enable all clocks without naming them")
 Signed-off-by: Igor Velkov <iav@iav.lv>
+[rebased onto the rkvdec core/master split: clocks now live in rkvdec_core]
 ---
  drivers/media/platform/rockchip/rkvdec/rkvdec.c | 2 +-
  1 file changed, 1 insertion(+), 1 deletion(-)
@@ -27,15 +28,10 @@ diff --git a/drivers/media/platform/rockchip/rkvdec/rkvdec.c b/drivers/media/pla
 index 111111111111..222222222222 100644
 --- a/drivers/media/platform/rockchip/rkvdec/rkvdec.c
 +++ b/drivers/media/platform/rockchip/rkvdec/rkvdec.c
-@@ -1851,7 +1851,7 @@ static int rkvdec_probe(struct platform_device *pdev)
- 	if (ret)
- 		return ret;
+@@ -1851,3 +1851,3 @@
  
--	ret = devm_clk_bulk_get_all_enabled(&pdev->dev, &rkvdec->clocks);
-+	ret = devm_clk_bulk_get_all(&pdev->dev, &rkvdec->clocks);
+-	ret = devm_clk_bulk_get_all_enabled(&pdev->dev, &core->clocks);
++	ret = devm_clk_bulk_get_all(&pdev->dev, &core->clocks);
  	if (ret < 0)
- 		return ret;
- 
 -- 
-Armbian
-
+2.43.0
