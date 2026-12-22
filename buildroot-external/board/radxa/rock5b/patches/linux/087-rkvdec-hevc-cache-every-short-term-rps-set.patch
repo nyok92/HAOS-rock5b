@@ -1,0 +1,126 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Daniel Golle <daniel@makrotopia.org>
+Date: Fri, 20 Nov 2026 23:43:51 +0000
+Subject: [PATCH] media: rkvdec: hevc: cache every short-term RPS set
+
+The driver rebuilds the short-term RPS table of the hardware only when
+the EXT_SPS_ST_RPS control changed, but it compares just the first set
+with a cached copy. A change in a later set or in the number of sets
+goes unnoticed, and the hardware keeps the old table. As the cache
+starts zeroed, a stream whose first set is all zero never gets a table
+at all. Inter pictures are then decoded with wrong references, as seen
+with JCT-VC DELTAQP_A_BRCM_4 on an RK3568.
+
+Cache all sets together with their number. The control framework limits
+the number of sets to 64, which is the size of the cache.
+
+Fixes: c9a59dc2acc7 ("media: rkvdec: Add HEVC support for the VDPU381 variant")
+Cc: stable@vger.kernel.org
+Signed-off-by: Daniel Golle <daniel@makrotopia.org>
+[gregordinary: size the cache by RKVDEC_HEVC_MAX_ST_RPS, which this tree
+ already defines for the SPS RPS bounds, rather than by a second constant
+ of the same value.]
+Signed-off-by: gregordinary <33880035+gregordinary@users.noreply.github.com>
+---
+ .../platform/rockchip/rkvdec/rkvdec-hevc-common.c    | 12 ++++++++----
+ .../platform/rockchip/rkvdec/rkvdec-hevc-common.h    |  7 ++++++-
+ .../platform/rockchip/rkvdec/rkvdec-vdpu381-hevc.c   |  2 +-
+ .../platform/rockchip/rkvdec/rkvdec-vdpu383-hevc.c   |  2 +-
+ 4 files changed, 16 insertions(+), 7 deletions(-)
+
+diff --git a/drivers/media/platform/rockchip/rkvdec/rkvdec-hevc-common.c b/drivers/media/platform/rockchip/rkvdec/rkvdec-hevc-common.c
+index cc9eac44ee6..857e3802317 100644
+--- a/drivers/media/platform/rockchip/rkvdec/rkvdec-hevc-common.c
++++ b/drivers/media/platform/rockchip/rkvdec/rkvdec-hevc-common.c
+@@ -390,14 +390,17 @@ static void st_ref_pic_set_calculate(struct rkvdec_hevc_run *run, int idx,
+ }
+ 
+ static void rkvdec_hevc_prepare_hw_st_rps(struct rkvdec_hevc_run *run, struct rkvdec_rps *rps,
+-					  struct v4l2_ctrl_hevc_ext_sps_st_rps *cache)
++					  struct rkvdec_hevc_st_rps_cache *cache)
+ {
++	u8 num_sets = run->sps->num_short_term_ref_pic_sets;
++	size_t size;
+ 	int idx;
+ 
+ 	if (!run->ext_sps_st_rps)
+ 		return;
+ 
+-	if (!memcmp(cache, run->ext_sps_st_rps, sizeof(struct v4l2_ctrl_hevc_ext_sps_st_rps)))
++	size = num_sets * sizeof(*cache->sets);
++	if (cache->num_sets == num_sets && !memcmp(cache->sets, run->ext_sps_st_rps, size))
+ 		return;
+ 
+ 	struct calculated_rps_st_set *calculated_rps_st_sets =
+@@ -420,14 +423,15 @@ static void rkvdec_hevc_prepare_hw_st_rps(struct rkvdec_hevc_run *run, struct rk
+ 
+ 	rkvdec_hevc_assemble_hw_st_rps(run, rps, calculated_rps_st_sets);
+ 
+-	memcpy(cache, run->ext_sps_st_rps, sizeof(struct v4l2_ctrl_hevc_ext_sps_st_rps));
++	memcpy(cache->sets, run->ext_sps_st_rps, size);
++	cache->num_sets = num_sets;
+ 
+ free_sets:
+ 	kfree(calculated_rps_st_sets);
+ }
+ 
+ void rkvdec_hevc_assemble_hw_rps(struct rkvdec_hevc_run *run, struct rkvdec_rps *rps,
+-				 struct v4l2_ctrl_hevc_ext_sps_st_rps *st_cache)
++				 struct rkvdec_hevc_st_rps_cache *st_cache)
+ {
+ 	rkvdec_hevc_prepare_hw_st_rps(run, rps, st_cache);
+ 	rkvdec_hevc_assemble_hw_lt_rps(run, rps);
+diff --git a/drivers/media/platform/rockchip/rkvdec/rkvdec-hevc-common.h b/drivers/media/platform/rockchip/rkvdec/rkvdec-hevc-common.h
+index c375524876b..122c880c516 100644
+--- a/drivers/media/platform/rockchip/rkvdec/rkvdec-hevc-common.h
++++ b/drivers/media/platform/rockchip/rkvdec/rkvdec-hevc-common.h
+@@ -51,6 +51,11 @@ struct rkvdec_rps {
+ 	u32 info[RKVDEC_RPS_HEVC_SIZE / 8 / 4];
+ } __packed;
+ 
++struct rkvdec_hevc_st_rps_cache {
++	struct v4l2_ctrl_hevc_ext_sps_st_rps sets[RKVDEC_HEVC_MAX_ST_RPS];
++	u8 num_sets;
++};
++
+ struct rkvdec_hevc_run {
+ 	struct rkvdec_run base;
+ 	const struct v4l2_ctrl_hevc_slice_params *slices_params;
+@@ -81,7 +86,7 @@ void compute_tiles_non_uniform(struct rkvdec_hevc_run *run, u16 log2_min_cb_size
+ 			       u16 width, u16 height, s32 pic_in_cts_width,
+ 			       s32 pic_in_cts_height, u16 *column_width, u16 *row_height);
+ void rkvdec_hevc_assemble_hw_rps(struct rkvdec_hevc_run *run, struct rkvdec_rps *rps,
+-				 struct v4l2_ctrl_hevc_ext_sps_st_rps *st_cache);
++				 struct rkvdec_hevc_st_rps_cache *st_cache);
+ void rkvdec_hevc_assemble_hw_scaling_list(struct rkvdec_ctx *ctx,
+ 					  struct rkvdec_hevc_run *run,
+ 					  struct scaling_factor *scaling_factor,
+diff --git a/drivers/media/platform/rockchip/rkvdec/rkvdec-vdpu381-hevc.c b/drivers/media/platform/rockchip/rkvdec/rkvdec-vdpu381-hevc.c
+index e0dd15b992c..0f8352321e6 100644
+--- a/drivers/media/platform/rockchip/rkvdec/rkvdec-vdpu381-hevc.c
++++ b/drivers/media/platform/rockchip/rkvdec/rkvdec-vdpu381-hevc.c
+@@ -117,7 +117,7 @@ struct rkvdec_hevc_priv_tbl {
+ struct rkvdec_hevc_ctx {
+ 	struct rkvdec_aux_buf			priv_tbl;
+ 	struct v4l2_ctrl_hevc_scaling_matrix	scaling_matrix_cache;
+-	struct v4l2_ctrl_hevc_ext_sps_st_rps	st_cache;
++	struct rkvdec_hevc_st_rps_cache		st_cache;
+ 	struct rkvdec_vdpu381_regs_hevc		regs;
+ };
+ 
+diff --git a/drivers/media/platform/rockchip/rkvdec/rkvdec-vdpu383-hevc.c b/drivers/media/platform/rockchip/rkvdec/rkvdec-vdpu383-hevc.c
+index 11d3bc2d1a0..47e48ce8184 100644
+--- a/drivers/media/platform/rockchip/rkvdec/rkvdec-vdpu383-hevc.c
++++ b/drivers/media/platform/rockchip/rkvdec/rkvdec-vdpu383-hevc.c
+@@ -124,7 +124,7 @@ struct rkvdec_hevc_priv_tbl {
+ struct rkvdec_hevc_ctx {
+ 	struct rkvdec_aux_buf			priv_tbl;
+ 	struct v4l2_ctrl_hevc_scaling_matrix	scaling_matrix_cache;
+-	struct v4l2_ctrl_hevc_ext_sps_st_rps	st_cache;
++	struct rkvdec_hevc_st_rps_cache		st_cache;
+ 	struct vdpu383_regs_h26x		regs;
+ };
+ 
+-- 
+2.43.0
+
