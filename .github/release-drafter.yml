@@ -29,6 +29,9 @@ categories:
   - title: 'Generic aarch64'
     when:
       label: 'board/generic-aarch64'
+  - title: 'Rock 5B'
+    when:
+      label: 'board/rock5b'
   - title: 'Documentation'
     when:
       label: 'documentation'
